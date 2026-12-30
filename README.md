@@ -29,7 +29,7 @@ Part of Cofiswarm: https://keepdevops.github.io/cofiswarm-desktop/
   - `announce` / `goodbye` — component → bus (join / graceful leave)
   - `hello` — observer → components (re-announce)
   - `presence` / `alert` — bus → observers (online/offline and alerts)
-- **Schema-major gate:** `MajorSupported` tolerates missing `schema_version` (legacy) and rejects a mismatched major.
+- **Schema-major gate:** missing `schema_version` is tolerated (legacy); a mismatched major is rejected. Go `MajorSupported` also tolerates a non-string `schema_version` (JSON unmarshal to string fails → accept); Python `major_supported` still runs `major()` on whatever value is present (non-strings become major `0` via `str(...)`).
 
 ### NATS service component (`pkg/servicecomponent`)
 
@@ -43,11 +43,14 @@ replies (the Python port fills it via `setdefault` when omitted).
 ### HTTP / ZMQ presence (`pkg/buspresence`)
 
 For components that reach the bus through `cofiswarm-zmq-bridge` without a NATS
-client. Publishes online/offline presence and alerts; a `Publisher` re-announces
-on hello via HTTP SSE (`/v1/subscribe?topic=swarm.observer.hello`). When
+client. Publishes online/offline presence and alerts. Hello re-announce over HTTP
+SSE (`/v1/subscribe?topic=swarm.observer.hello`) requires `WatchHello`;
+`StartPresence` starts that watch itself on the HTTP path. When
 `COFISWARM_ZMQ_PUBLISH_ADDR` is set, presence/alerts publish over a native ZMQ
-PUB socket instead of HTTP `/v1/publish`. Timer-based re-announce applies only to
-`StartPresence` on that ZMQ path (not to direct `Publisher` / `Announce` calls).
+PUB socket instead of HTTP `/v1/publish` — a dial failure falls back to HTTP in
+`Publisher` (`New`) and disables presence in `StartPresence`. Timer-based
+re-announce applies only to `StartPresence` on that ZMQ path (not to direct
+`Publisher` / `Announce` calls).
 
 - Single component: `Announce` / `Goodbye`, or `StartPresence(...)` (returns a stop func)
 - Roster owner: `AnnounceMembers` / `GoodbyeMembers`
@@ -117,7 +120,9 @@ assert contract.SUBJ_ANNOUNCE == "swarm.observer.announce"
 
 ## Used by
 
-Cofiswarm Go services that require this module (from their `go.mod`):
+Compiled from root `go.mod` files of keepdevops repos with `cofiswarm` in the
+name that require this module. All 22 import `pkg/servicecomponent` and/or
+`pkg/buspresence`:
 
 - `cofiswarm-adapter-agentic`, `cofiswarm-adapter-openai-compat`
 - `cofiswarm-agent-registry`, `cofiswarm-dispatch`, `cofiswarm-zmq-bridge`, `cofiswarm-observer-gateway`
@@ -127,9 +132,8 @@ Cofiswarm Go services that require this module (from their `go.mod`):
 - `cofiswarm-rag`, `cofiswarm-rag-worker`
 - `cofiswarm-infer-llama`, `cofiswarm-infer-mlx`, `cofiswarm-infer-ollama`, `cofiswarm-infer-sglang`, `cofiswarm-infer-vllm`
 
-Most of those import `pkg/servicecomponent` and/or `pkg/buspresence`. Dispatch,
-agent-registry, zmq-bridge, and observer-gateway import only `pkg/buspresence`
-from this SDK (not `pkg/servicecomponent`).
+Dispatch, agent-registry, zmq-bridge, and observer-gateway import only
+`pkg/buspresence` from this SDK (not `pkg/servicecomponent`).
 
 ## Examples
 
