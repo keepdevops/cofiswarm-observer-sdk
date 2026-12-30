@@ -24,7 +24,7 @@ Part of Cofiswarm: https://keepdevops.github.io/cofiswarm-desktop/
 
 ### Wire contract (`pkg/contract`)
 
-- **Schema version:** `1.0.0` — every announce/goodbye/reply stamps `schema_version`; bumping the major rejects messages still on the old major.
+- **Schema version:** `1.0.0` — announce and goodbye stamp `schema_version`; bumping the major rejects messages still on the old major.
 - **Subjects / topics** (prefix `swarm.observer`):
   - `announce` / `goodbye` — component → bus (join / graceful leave)
   - `hello` — observer → components (re-announce)
@@ -36,15 +36,18 @@ Part of Cofiswarm: https://keepdevops.github.io/cofiswarm-desktop/
 Connects with infinite reconnect, announces on start, serves a map of capability
 subjects with loud-error replies, re-announces on `swarm.observer.hello`, and
 publishes goodbye on shutdown. Re-exports `SchemaVersion` and `Prefix` for
-callers that only need subjects/replies from this package.
+callers that only need subjects/replies from this package. In Go, `schema_version`
+is auto-added only on error replies — handlers must include it on successful
+replies (the Python port fills it via `setdefault` when omitted).
 
 ### HTTP / ZMQ presence (`pkg/buspresence`)
 
 For components that reach the bus through `cofiswarm-zmq-bridge` without a NATS
-client. Publishes online/offline presence and alerts; re-announces on hello via
-HTTP SSE (`/v1/subscribe?topic=swarm.observer.hello`). When
+client. Publishes online/offline presence and alerts; a `Publisher` re-announces
+on hello via HTTP SSE (`/v1/subscribe?topic=swarm.observer.hello`). When
 `COFISWARM_ZMQ_PUBLISH_ADDR` is set, presence/alerts publish over a native ZMQ
-PUB socket (with timer re-announce) instead of HTTP `/v1/publish`.
+PUB socket instead of HTTP `/v1/publish`. Timer-based re-announce applies only to
+`StartPresence` on that ZMQ path (not to direct `Publisher` / `Announce` calls).
 
 - Single component: `Announce` / `Goodbye`, or `StartPresence(...)` (returns a stop func)
 - Roster owner: `AnnounceMembers` / `GoodbyeMembers`
@@ -80,13 +83,15 @@ func main() {
 Presence without NATS (bridge HTTP, or ZMQ when `COFISWARM_ZMQ_PUBLISH_ADDR` is set):
 
 ```go
+package main
+
 import (
 	"os"
 
 	"github.com/keepdevops/cofiswarm-observer-sdk/pkg/buspresence"
 )
 
-func example() {
+func main() {
 	stop := buspresence.StartPresence(
 		os.Getenv("COFISWARM_BRIDGE_URL"),
 		"my-component",
@@ -123,8 +128,8 @@ Cofiswarm Go services that require this module (from their `go.mod`):
 - `cofiswarm-infer-llama`, `cofiswarm-infer-mlx`, `cofiswarm-infer-ollama`, `cofiswarm-infer-sglang`, `cofiswarm-infer-vllm`
 
 Most of those import `pkg/servicecomponent` and/or `pkg/buspresence`. Dispatch,
-agent-registry, zmq-bridge, and observer-gateway use `pkg/buspresence` for
-presence without owning NATS capability subjects.
+agent-registry, zmq-bridge, and observer-gateway import only `pkg/buspresence`
+from this SDK (not `pkg/servicecomponent`).
 
 ## Examples
 
@@ -136,5 +141,6 @@ presence without owning NATS capability subjects.
 ```bash
 make test    # standalone layout + examples gate
 go test ./...
+# needs nats-py (e.g. pip install 'nats-py>=2.6' or install from python/)
 python3 python/tests/test_contract.py
 ```
